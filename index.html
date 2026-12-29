@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Video listening: gap-fill and dictation</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;700&display=swap">
+<style>
+:root{color-scheme:light;--bg:#eaf2fa;--card:#fff;--ink:#14284b;--accent:#b8362a}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f1b30;--card:#182846;--ink:#e8f0fb;--accent:#ff8a70}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Montserrat,"Segoe UI",sans-serif}
+main{max-width:46rem;margin:auto;padding:1rem}
+#wrap{aspect-ratio:16/9}#wrap iframe{width:100%;height:100%;border:0}
+section{background:var(--card);padding:1rem;border-radius:.6rem;margin-top:1rem}
+input{font:inherit;padding:.4rem;max-width:100%}
+button{font:inherit;padding:.4rem .8rem;margin:.2rem;cursor:pointer}
+#ans{width:28rem}
+.tab{font-weight:700;background:var(--card);color:var(--ink);border:2px solid var(--ink);border-radius:.4rem}.tab[aria-pressed="true"]{background:var(--ink);color:var(--card)}
+#msg{font-weight:700;color:var(--ink)}
+</style>
+</head>
+<body>
+<main>
+<h1>🎧 Watch and listen</h1>
+<p><button class="tab" id="tabg" aria-pressed="true">Gap-fill</button><button class="tab" id="tabd" aria-pressed="false">Dictation</button></p>
+<div id="wrap"><div id="player"></div></div>
+<section id="quiz" hidden>
+<p id="prompt"></p>
+<input id="ans" autocomplete="off" aria-label="Your answer">
+<button id="ok">Check</button><button id="again">Listen again</button><button id="skip">Show answer</button>
+</section>
+<p id="msg" aria-live="polite">Press play. The video will stop when it’s your turn.</p>
+<ol id="ag"></ol><ol id="ad" hidden></ol>
+<section id="teacher">
+<h2 id="th"></h2>
+<p>Play from <input id="from" size="5" value="0:00"> to <input id="to" size="5" value="" placeholder="end"> (minutes:seconds)</p>
+<p id="help"></p>
+<p><input id="word"> <input id="clue" placeholder="words before the gap (optional)"> <input id="after" placeholder="words after the gap (optional)"> <button id="add">Add stop</button></p>
+<ol id="list"></ol>
+<button id="share">Make student link</button>
+<p><input id="link" readonly hidden style="width:100%" aria-label="Student link"></p>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let player,mode="g",sets={g:[],d:[]},current=null,done=new Set(),student=false,range=["0:00",""];
+const KS="v5qp-stops",KR="v5qp-range";
+const secs=v=>v.split(":").reduce((a,n)=>a*60+Number(n),0);
+const end=()=>range[1]?secs(range[1]):(player.getDuration()||Infinity);
+try{if(location.hash.length>1){const d=JSON.parse(decodeURIComponent(atob(location.hash.slice(1))));sets=d.s;range=d.r;student=true}else{sets=JSON.parse(localStorage.getItem(KS))||sets;range=JSON.parse(localStorage.getItem(KR))||range}}catch(e){$("msg").textContent="Couldn’t load the saved stops."}
+$("teacher").hidden=student;
+const save=()=>{try{localStorage.setItem(KS,JSON.stringify(sets))}catch(e){}};
+const clean=s=>s.toLowerCase().replace(/[’'‘]/g,"").replace(/[^\p{L}\p{N}]+/gu," ").trim();
+const full=s=>mode==="d"?s.w:[s.c,s.w.split("|")[0],s.e].filter(Boolean).join(" ");
+function list(){const stops=sets[mode];$("list").textContent="";stops.forEach((s,i)=>{const li=document.createElement("li");li.textContent=`${s.t.toFixed(1)} s: ${mode==="g"?`${s.c} ___ ${s.e} (${s.w})`:s.w} `;const b=document.createElement("button");b.textContent="Delete";b.onclick=()=>{stops.splice(i,1);done.clear();save();list()};li.append(b);$("list").append(li)})}
+function setMode(m){mode=m;current=null;done.clear();$("quiz").hidden=true;const g=m==="g";
+$("tabg").setAttribute("aria-pressed",g);$("tabd").setAttribute("aria-pressed",!g);$("ag").hidden=!g;$("ad").hidden=g;
+$("th").textContent=g?"Teacher: add your gaps":"Teacher: add your dictation lines";
+$("help").textContent=g?"Play the video and pause just after the missing word. Type the word, then press “Add stop”.":"Play the video and pause at the end of a line. Type the whole line, then press “Add stop”.";
+$("word").placeholder=g?"missing word(s)":"the whole line";$("word").style.width=g?"":"28rem";$("clue").hidden=$("after").hidden=!g;$("word").value=$("clue").value=$("after").value="";
+if(player?.getPlayerState&&![-1,5].includes(player.getPlayerState())){player.seekTo(secs(range[0]),true);player.pauseVideo()}
+$("msg").textContent="Press play. The video will stop when it’s your turn.";list()}
+$("tabg").onclick=()=>setMode("g");$("tabd").onclick=()=>setMode("d");
+$("from").value=range[0];$("to").value=range[1];
+$("from").onchange=$("to").onchange=()=>{const a=$("from").value.trim()||"0:00",b=$("to").value.trim();if(!Number.isFinite(secs(a))||(b&&!(secs(b)>secs(a)))){$("msg").textContent="Type times like 0:40 and 1:25.";return}range=[a,b];done.clear();try{localStorage.setItem(KR,JSON.stringify(range))}catch(e){}};
+setMode("g");
+const noCC=()=>{player.unloadModule("captions");player.unloadModule("cc")};
+window.onYouTubeIframeAPIReady=()=>{player=new YT.Player("player",{videoId:"V5QPXhStb5I",playerVars:{rel:0,playsinline:1,start:secs(range[0])},events:{onStateChange:e=>{if(e.data===1)noCC()},onApiChange:noCC,onReady:()=>setInterval(tick,200),onError:()=>$("msg").textContent="YouTube won’t play this video here. Check that the page is online, or try another upload of the video."}})};
+function tick(){
+if(current){if(player.getPlayerState()===1)player.pauseVideo();return}
+const now=player.getCurrentTime(),from=secs(range[0]),to=end();
+if(player.getPlayerState()===1){
+if(now<from-1||now>to+1){player.seekTo(from,true);return}
+if(range[1]&&now>=to){player.pauseVideo();player.seekTo(from,true);done.clear();$("msg").textContent="End of the clip. Press play to watch again.";return}}
+if(player.getPlayerState()===0)done.clear();
+if(!student||player.getPlayerState()!==1)return;
+const s=sets[mode].find(x=>!done.has(x)&&x.t>=from&&x.t<=to&&now>=x.t);
+if(s){current=s;player.pauseVideo();$("prompt").textContent=mode==="g"?`${s.c} __________ ${s.e} (starts with “${s.w[0]}”)`:"Write the line you heard.";$("ok").textContent=mode==="g"?"Check":"Check line";$("ans").value="";$("quiz").hidden=false;$("msg").textContent="Your turn!";$("ans").focus()}}
+function resume(t){$("quiz").hidden=true;current=null;$("msg").textContent=t;player.playVideo()}
+function keep(s){const box=$(mode==="g"?"ag":"ad"),t=full(s);if([...box.children].some(li=>li.textContent===t))return;const li=document.createElement("li");li.textContent=t;box.append(li)}
+function check(){if(!current)return;if(current.w.split("|").some(w=>clean(w)===clean($("ans").value))){done.add(current);keep(current);resume("✓ Correct! "+full(current))}else $("msg").textContent="✗ Not yet. Listen again."}
+$("ok").onclick=check;$("ans").onkeydown=e=>{if(e.key==="Enter")check()};
+$("again").onclick=()=>{const s=current,i=sets[mode].indexOf(s),from=secs(range[0]);player.seekTo(Math.max(from,mode==="g"?s.t-5:(i>0?sets[mode][i-1].t:0)),true);resume("Listen carefully.")};
+$("skip").onclick=()=>{$("msg").textContent="Answer: "+full(current)+" (press play to continue)";done.add(current);keep(current);current=null;$("quiz").hidden=true};
+$("add").onclick=()=>{const w=$("word").value.trim();if(!w||!player?.getCurrentTime){$("msg").textContent="Type the answer and wait for the video to load.";return}const s={t:player.getCurrentTime(),w,c:$("clue").value.trim(),e:$("after").value.trim()};sets[mode].push(s);sets[mode].sort((a,b)=>a.t-b.t);done.add(s);$("word").value=$("clue").value=$("after").value="";save();list()};
+$("share").onclick=()=>{$("link").hidden=false;$("link").value=location.href.split("#")[0]+"#"+btoa(encodeURIComponent(JSON.stringify({r:range,s:sets})));$("link").select();$("msg").textContent="Copy this link and send it to students. It includes both tabs."};
+</script>
+<script src="https://www.youtube.com/iframe_api"></script>
+</body>
+</html>
